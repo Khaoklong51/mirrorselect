@@ -6,7 +6,7 @@ import (
 	"github.com/haukened/mirrorselect/internal/llog"
 
 	"github.com/biter777/countries"
-	"github.com/gocolly/colly"
+	"github.com/gocolly/colly/v2"
 )
 
 var currentCC string

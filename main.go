@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"net/mail"
 	"os"
 	"runtime"
 	"sort"
@@ -10,19 +12,18 @@ import (
 
 	"github.com/haukened/mirrorselect/internal/llog"
 
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var FinalMirrors []Mirror
 
 func main() {
-	app := &cli.App{
+	app := &cli.Command{
 		Name:  "mirrorselect",
 		Usage: "An application to select fastest mirrors for Ubuntu",
-		Authors: []*cli.Author{{
-			Name:  "David Haukeness",
-			Email: "david@hauken.us",
-		}},
+		Authors: []any{
+			&mail.Address{Name: "David Haukeness", Address: "david@hauken.us"},
+		},
 		Copyright: "(C) 2024 David Haukeness, distributed under the GNU GPL v3 license",
 		Action:    run,
 		Before:    before,
@@ -35,7 +36,7 @@ func main() {
 				Value:       runtime.GOARCH,
 				DefaultText: runtime.GOARCH,
 				Category:    "System Options",
-				Action: func(c *cli.Context, v string) error {
+				Action: func(ctx context.Context, c *cli.Command, v string) error {
 					allowedArchs := []string{"amd64", "arm64", "armhf", "ppc64el", "riscv64", "s390x"}
 					value := strings.ToLower(v)
 					if !contains(allowedArchs, value) {
@@ -51,7 +52,7 @@ func main() {
 				Value:       "",
 				DefaultText: "Auto Select Based on IP address",
 				Category:    "Mirror Options",
-				Action: func(c *cli.Context, v string) error {
+				Action: func(ctx context.Context, c *cli.Command, v string) error {
 					// ensure the country code is two characters
 					if len(v) != 2 {
 						return fmt.Errorf("invalid country code: %s", v)
@@ -99,7 +100,7 @@ func main() {
 				Value:       "WARN",
 				DefaultText: "WARN",
 				Category:    "System Options",
-				Action: func(c *cli.Context, v string) error {
+				Action: func(_ context.Context, _ *cli.Command, v string) error {
 					allowedLevels := []string{"DEBUG", "INFO", "WARN", "ERROR"}
 					value := strings.ToUpper(v)
 					if !contains(allowedLevels, value) {
@@ -111,7 +112,7 @@ func main() {
 		},
 	}
 
-	if err := app.Run(os.Args); err != nil {
+	if err := app.Run(context.Background(), os.Args); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -120,7 +121,7 @@ func main() {
 // context is available to the function and can be used to access the flags
 // usefull for cleanup or finalization tasks
 // after runs even if the main action or before action fails
-func after(c *cli.Context) error {
+func after(ctx context.Context, c *cli.Command) error {
 	if len(FinalMirrors) == 0 {
 		llog.Info("Flag options resulted in no mirrors being selected")
 	} else {
@@ -134,17 +135,17 @@ func after(c *cli.Context) error {
 // before is a function that is called before the main action is executed.
 // context is available to the function and can be used to access the flags
 // usefull for setup tasks, the main action will not run if before returns an error
-func before(c *cli.Context) error {
+func before(ctx context.Context, c *cli.Command) (context.Context, error) {
 	// set the logging level
 	err := llog.SetLogLevel(c.String("verbosity"))
 	if err != nil {
-		return err
+		return ctx, err
 	}
 	// get the distribution codename
 	if !c.IsSet("release") {
 		codename, err := getDistribCodename()
 		if err != nil {
-			return err
+			return ctx, err
 		}
 		llog.Infof("Detected distribution codename %s", codename)
 		c.Set("release", codename)
@@ -155,18 +156,18 @@ func before(c *cli.Context) error {
 		geo, err := getGeoIP()
 		if err != nil {
 			llog.Error("Unable to auto-detect country code, please specify one manually using --country")
-			return err
+			return ctx, err
 		}
 		llog.Infof("Using public IP address %s", geo.IP)
 		llog.Infof("Detected country %s (%s)", geo.CountryName, geo.CountryCode)
 		c.Set("country", geo.CountryCode)
 	}
-	return nil
+	return ctx, nil
 }
 
 // run is the main action that is executed when the application is run
 // context is available to the function and can be used to access the flags
-func run(c *cli.Context) error {
+func run(ctx context.Context, c *cli.Command) error {
 	// get the mirrors
 	mirrors, err := getMirrors(c.String("country"), c.String("protocol"))
 	if err != nil {
